@@ -25,6 +25,7 @@ import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
 /**
@@ -189,18 +190,20 @@ public class SseEmitter extends ResponseBodyEmitter {
 
 		@Override
 		public SseEventBuilder comment(String comment) {
-			append(":").append(comment != null ? comment : "").append("\n");
+			append(":").append(comment != null ? escapeLineSeparators(comment, ":") : "").append("\n");
 			return this;
 		}
 
 		@Override
 		public SseEventBuilder name(String name) {
+			checkEvent(name);
 			append("event:").append(name != null ? name : "").append("\n");
 			return this;
 		}
 
 		@Override
 		public SseEventBuilder id(String id) {
+			checkEvent(id);
 			append("id:").append(id != null ? id : "").append("\n");
 			return this;
 		}
@@ -220,9 +223,54 @@ public class SseEmitter extends ResponseBodyEmitter {
 		public SseEventBuilder data(Object object, MediaType mediaType) {
 			append("data:");
 			saveAppendedText();
-			this.dataToSend.add(new DataWithMediaType(object, mediaType));
+			if (object instanceof String) {
+				writeStringData((String) object, mediaType);
+			}
+			else {
+				this.dataToSend.add(new DataWithMediaType(object, mediaType));
+			}
 			append("\n");
 			return this;
+		}
+
+		private static void checkEvent(String content) {
+			if (content != null) {
+				Assert.isTrue(content.indexOf('\n') == -1 && content.indexOf('\r') == -1,
+						"illegal character '\\n' or '\\r' in event content");
+			}
+		}
+
+		private void writeStringData(String input, MediaType mediaType) {
+			this.dataToSend.add(new DataWithMediaType(escapeLineSeparators(input, "data:"), mediaType));
+		}
+
+		/**
+		 * Replace every line separator (CR, LF or CRLF) in the given value with
+		 * a LF followed by the given field prefix, so that each line of a
+		 * multi-line value is emitted as its own line of the same SSE field.
+		 */
+		private static String escapeLineSeparators(String input, String linePrefix) {
+			if (input.indexOf('\n') == -1 && input.indexOf('\r') == -1) {
+				return input;
+			}
+			int length = input.length();
+			StringBuilder result = new StringBuilder(length + 16);
+			for (int i = 0; i < length; i++) {
+				char c = input.charAt(i);
+				if (c == '\r') {
+					if (i + 1 < length && input.charAt(i + 1) == '\n') {
+						i++;
+					}
+					result.append('\n').append(linePrefix);
+				}
+				else if (c == '\n') {
+					result.append('\n').append(linePrefix);
+				}
+				else {
+					result.append(c);
+				}
+			}
+			return result.toString();
 		}
 
 		SseEventBuilderImpl append(String text) {

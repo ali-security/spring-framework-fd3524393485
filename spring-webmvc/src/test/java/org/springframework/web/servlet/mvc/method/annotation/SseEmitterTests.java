@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event;
 
 
@@ -34,6 +35,9 @@ import static org.springframework.web.servlet.mvc.method.annotation.SseEmitter.e
  * @author Rossen Stoyanchev
  */
 public class SseEmitterTests {
+
+	private static final String[][] NEW_LINE_CHARACTERS = {{"\n", "LF"}, {"\r", "CR"}, {"\r\n", "CRLF"}};
+
 
 	private SseEmitter emitter;
 
@@ -93,6 +97,58 @@ public class SseEmitterTests {
 	}
 
 	@Test
+	public void sendEventWithMultiline() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			setup();
+			String newLineChars = newLine[0];
+			this.emitter.send(event().data("foo" + newLineChars + "bar" + newLineChars + "baz"));
+			this.handler.assertSentObjectCount(3);
+			this.handler.assertObject(0, "data:", SseEmitter.TEXT_PLAIN);
+			this.handler.assertObject(1, "foo\ndata:bar\ndata:baz");
+			this.handler.assertObject(2, "\n\n", SseEmitter.TEXT_PLAIN);
+		}
+	}
+
+	@Test
+	public void sendEventWithMultilineWithMediaType() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			setup();
+			String newLineChars = newLine[0];
+			this.emitter.send(event().data("foo" + newLineChars + "bar" + newLineChars + "baz", MediaType.TEXT_PLAIN));
+			this.handler.assertSentObjectCount(3);
+			this.handler.assertObject(0, "data:", SseEmitter.TEXT_PLAIN);
+			this.handler.assertObject(1, "foo\ndata:bar\ndata:baz", MediaType.TEXT_PLAIN);
+			this.handler.assertObject(2, "\n\n", SseEmitter.TEXT_PLAIN);
+		}
+	}
+
+	@Test
+	public void sendMultilineDataCannotInjectFields() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			setup();
+			String newLineChars = newLine[0];
+			this.emitter.send("foo" + newLineChars + "event:evil" + newLineChars + "id:666" + newLineChars + newLineChars + "data:bar");
+			this.handler.assertSentObjectCount(3);
+			this.handler.assertObject(0, "data:", SseEmitter.TEXT_PLAIN);
+			this.handler.assertObject(1, "foo\ndata:event:evil\ndata:id:666\ndata:\ndata:data:bar");
+			this.handler.assertObject(2, "\n\n", SseEmitter.TEXT_PLAIN);
+		}
+	}
+
+	@Test
+	public void sendEventWithMultilineComment() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			setup();
+			String newLineChars = newLine[0];
+			this.emitter.send(event().comment("first" + newLineChars + "event:evil" + newLineChars + "data:bar").data("foo"));
+			this.handler.assertSentObjectCount(3);
+			this.handler.assertObject(0, ":first\n:event:evil\n:data:bar\ndata:", SseEmitter.TEXT_PLAIN);
+			this.handler.assertObject(1, "foo");
+			this.handler.assertObject(2, "\n\n", SseEmitter.TEXT_PLAIN);
+		}
+	}
+
+	@Test
 	public void sendEventFull() throws Exception {
 		this.emitter.send(event().comment("blah").name("test").reconnectTime(5000L).id("1").data("foo"));
 		this.handler.assertSentObjectCount(3);
@@ -110,6 +166,43 @@ public class SseEmitterTests {
 		this.handler.assertObject(2, "\ndata:", SseEmitter.TEXT_PLAIN);
 		this.handler.assertObject(3, "bar");
 		this.handler.assertObject(4, "\nevent:test\nretry:5000\nid:1\n\n", SseEmitter.TEXT_PLAIN);
+	}
+
+	@Test
+	public void rejectInvalidId() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			try {
+				this.emitter.send(event().id("first" + newLine[0] + "second"));
+				fail("Expected IllegalArgumentException for id containing " + newLine[1]);
+			}
+			catch (IllegalArgumentException ex) {
+				// expected
+			}
+		}
+		this.handler.assertSentObjectCount(0);
+	}
+
+	@Test
+	public void rejectInvalidName() throws Exception {
+		for (String[] newLine : NEW_LINE_CHARACTERS) {
+			try {
+				this.emitter.send(event().name("first" + newLine[0] + "second"));
+				fail("Expected IllegalArgumentException for name containing " + newLine[1]);
+			}
+			catch (IllegalArgumentException ex) {
+				// expected
+			}
+		}
+		this.handler.assertSentObjectCount(0);
+	}
+
+	@Test
+	public void sendEventWithNullIdAndName() throws Exception {
+		this.emitter.send(event().id(null).name(null).data("foo"));
+		this.handler.assertSentObjectCount(3);
+		this.handler.assertObject(0, "id:\nevent:\ndata:", SseEmitter.TEXT_PLAIN);
+		this.handler.assertObject(1, "foo");
+		this.handler.assertObject(2, "\n\n", SseEmitter.TEXT_PLAIN);
 	}
 
 

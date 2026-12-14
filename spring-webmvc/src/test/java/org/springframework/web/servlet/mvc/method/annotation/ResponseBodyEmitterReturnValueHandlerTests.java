@@ -171,6 +171,26 @@ public class ResponseBodyEmitterReturnValueHandlerTests {
 	}
 
 	@Test
+	public void sseEmitterWithMultiLineStringData() throws Exception {
+		MethodParameter returnType = returnType("handleSse");
+		SseEmitter emitter = new SseEmitter();
+		handleReturnValue(emitter, returnType);
+
+		emitter.send(event().comment("a\rb\r\nc").data("foo\nevent:evil\rid:666\r\n\r\ndata:bar"));
+
+		assertEquals(":a\n" +
+						":b\n" +
+						":c\n" +
+						"data:foo\n" +
+						"data:event:evil\n" +
+						"data:id:666\n" +
+						"data:\n" +
+						"data:data:bar\n" +
+						"\n",
+				this.response.getContentAsString());
+	}
+
+	@Test
 	public void responseEntitySse() throws Exception {
 		MethodParameter returnType = returnType("handleResponseEntitySse");
 		ResponseEntity<SseEmitter> entity = ResponseEntity.ok().header("foo", "bar").body(new SseEmitter());
