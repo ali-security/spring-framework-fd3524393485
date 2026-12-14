@@ -16,6 +16,7 @@
 
 package org.springframework.web.servlet.resource;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import org.hamcrest.Matchers;
@@ -31,6 +33,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpMethod;
@@ -46,6 +49,7 @@ import org.springframework.web.accept.ContentNegotiationManagerFactoryBean;
 import org.springframework.web.servlet.HandlerMapping;
 
 import static org.junit.Assert.*;
+import static org.mockito.BDDMockito.*;
 
 /**
  * Unit tests for ResourceHttpRequestHandler.
@@ -367,6 +371,92 @@ public class ResourceHttpRequestHandlerTests {
 			fail(requestPath + " doesn't actually exist as a relative path");
 		}
 		assertEquals(HttpStatus.NOT_FOUND.value(), this.response.getStatus());
+	}
+
+	@Test  // CVE-2024-38819
+	public void invalidEncodedPath() throws Exception {
+
+		// Use mock ResourceResolver: i.e. we're only testing upfront validations...
+
+		Resource resource = mock(Resource.class);
+		given(resource.getFilename()).willThrow(new AssertionError("Resource should not be resolved"));
+		given(resource.getInputStream()).willThrow(new AssertionError("Resource should not be resolved"));
+		ResourceResolver resolver = mock(ResourceResolver.class);
+		given(resolver.resolveResource(any(HttpServletRequest.class), anyString(),
+				anyListOf(Resource.class), any(ResourceResolverChain.class))).willReturn(resource);
+
+		ResourceHttpRequestHandler handler = new ResourceHttpRequestHandler();
+		handler.setLocations(Collections.<Resource>singletonList(new ClassPathResource("test/", getClass())));
+		handler.setResourceResolvers(Collections.singletonList(resolver));
+		handler.setServletContext(new TestServletContext());
+		handler.afterPropertiesSet();
+
+		// Encoded "../"
+		testInvalidEncodedPath(handler, "%2E%2E%2Ftestsecret/secret.txt");
+		testInvalidEncodedPath(handler, "%2E%2E%2F%2E%2E%2Ftestsecret/secret.txt");
+		testInvalidEncodedPath(handler, "test%2F..%2F..%2Ftestsecret/secret.txt");
+
+		// Double encoded "../"
+		testInvalidEncodedPath(handler, "%252E%252E%252Ftestsecret/secret.txt");
+		testInvalidEncodedPath(handler, "%252E%252E%252F%252E%252E%252Ftestsecret/secret.txt");
+		testInvalidEncodedPath(handler, "test%252F..%252F..%252Ftestsecret/secret.txt");
+
+		// Encoded and double encoded "..\"
+		testInvalidEncodedPath(handler, "%2E%2E%5Ctestsecret%5Csecret.txt");
+		testInvalidEncodedPath(handler, "%252E%252E%255Ctestsecret%255Csecret.txt");
+
+		verify(resolver, never()).resolveResource(any(HttpServletRequest.class), anyString(),
+				anyListOf(Resource.class), any(ResourceResolverChain.class));
+	}
+
+	private void testInvalidEncodedPath(ResourceHttpRequestHandler handler, String requestPath) throws Exception {
+		this.request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, requestPath);
+		this.response = new MockHttpServletResponse();
+		handler.handleRequest(this.request, this.response);
+		assertEquals(requestPath, HttpStatus.NOT_FOUND.value(), this.response.getStatus());
+	}
+
+	@Test  // CVE-2024-38819
+	public void resolvePathWithTraversalThroughEmptyPathSegment() throws Exception {
+		File locationDir = new ClassPathResource("test/", getClass()).getFile();
+		Resource location = new FileSystemResource(locationDir.getAbsolutePath() + "/");
+
+		ResourceHttpRequestHandler handler = new ResourceHttpRequestHandler();
+		handler.setLocations(Collections.singletonList(location));
+		handler.setServletContext(new TestServletContext());
+		handler.afterPropertiesSet();
+
+		// A legitimate resource under the location is still served
+		this.request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, "js/foo.js");
+		handler.handleRequest(this.request, this.response);
+		assertEquals(HttpStatus.OK.value(), this.response.getStatus());
+
+		// "//../": StringUtils#cleanPath cancels the ".." against the empty path
+		// segment, while the file system does not, escaping the location
+		String requestPath = "js//../../testsecret/secret.txt";
+		assertTrue(requestPath + " doesn't actually exist as a relative path",
+				location.createRelative(requestPath).exists());
+		testResolvePathWithTraversal(handler, requestPath);
+		testResolvePathWithTraversal(handler, "js/.//../../testsecret/secret.txt");
+
+		// Encoded and double encoded "//../"
+		testResolvePathWithTraversal(handler, "js%2F%2F..%2F..%2Ftestsecret/secret.txt");
+		testResolvePathWithTraversal(handler, "js%2F%2F%2E%2E%2F%2E%2E%2Ftestsecret/secret.txt");
+		testResolvePathWithTraversal(handler, "js%252F%252F..%252F..%252Ftestsecret/secret.txt");
+
+		// "\\..\", plain and encoded
+		testResolvePathWithTraversal(handler, "js\\\\..\\..\\testsecret\\secret.txt");
+		testResolvePathWithTraversal(handler, "js%5C%5C..%5C..%5Ctestsecret%5Csecret.txt");
+	}
+
+	private void testResolvePathWithTraversal(ResourceHttpRequestHandler handler, String requestPath)
+			throws Exception {
+
+		this.request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, requestPath);
+		this.response = new MockHttpServletResponse();
+		handler.handleRequest(this.request, this.response);
+		assertEquals(requestPath, HttpStatus.NOT_FOUND.value(), this.response.getStatus());
+		assertFalse(requestPath, this.response.getContentAsString().contains("big secret"));
 	}
 
 	@Test
