@@ -345,6 +345,20 @@ public class ResourceHttpRequestHandlerTests {
 		testInvalidPath(location, "url:" + secretPath);
 	}
 
+	@Test
+	public void invalidPathWithProtectedDirectoryInDifferentCase() throws Exception {
+
+		Resource location = new ClassPathResource("test/", getClass());
+		this.handler.setLocations(Arrays.asList(location));
+
+		testInvalidPath(location, "web-inf/secret.txt");
+
+		assertTrue(this.handler.isInvalidPath("web-inf/web.xml"));
+		assertTrue(this.handler.isInvalidPath("WeB-InF/web.xml"));
+		assertTrue(this.handler.isInvalidPath("meta-inf/MANIFEST.MF"));
+		assertTrue(this.handler.isInvalidPath("MeTa-InF/MANIFEST.MF"));
+	}
+
 	private void testInvalidPath(Resource location, String requestPath) throws Exception {
 		this.request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, requestPath);
 		this.response = new MockHttpServletResponse();

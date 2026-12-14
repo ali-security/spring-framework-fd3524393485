@@ -21,6 +21,7 @@ import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import javax.servlet.ServletException;
 import javax.servlet.ServletResponse;
@@ -481,7 +482,8 @@ public class ResourceHttpRequestHandler extends WebContentGenerator
 		if (logger.isTraceEnabled()) {
 			logger.trace("Applying \"invalid path\" checks to path: " + path);
 		}
-		if (path.contains("WEB-INF") || path.contains("META-INF")) {
+		String pathLowerCase = path.toLowerCase(Locale.ROOT);
+		if (pathLowerCase.contains("web-inf") || pathLowerCase.contains("meta-inf")) {
 			if (logger.isTraceEnabled()) {
 				logger.trace("Path contains \"WEB-INF\" or \"META-INF\".");
 			}
