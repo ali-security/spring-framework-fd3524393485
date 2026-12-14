@@ -21,11 +21,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import javax.servlet.http.HttpServletRequest;
 
 import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
+import org.springframework.util.StringUtils;
 
 /**
  * A {@code ResourceResolver} that delegates to the chain to locate a resource
@@ -64,8 +68,7 @@ public class GzipResourceResolver extends AbstractResourceResolver {
 	}
 
 	private boolean isGzipAccepted(HttpServletRequest request) {
-		String value = request.getHeader("Accept-Encoding");
-		return (value != null && value.toLowerCase().contains("gzip"));
+		return parseAcceptEncoding(request).contains("gzip");
 	}
 
 	@Override
@@ -73,6 +76,24 @@ public class GzipResourceResolver extends AbstractResourceResolver {
 			ResourceResolverChain chain) {
 
 		return chain.resolveUrlPath(resourceUrlPath, locations);
+	}
+
+	/**
+	 * Parse the accepted encodings from the given HTTP request.
+	 */
+	static List<String> parseAcceptEncoding(HttpServletRequest request) {
+		String header = request.getHeader("Accept-Encoding");
+		if (!StringUtils.hasText(header)) {
+			return Collections.emptyList();
+		}
+		header = header.toLowerCase(Locale.ROOT);
+		String[] tokens = StringUtils.tokenizeToStringArray(header, ",");
+		List<String> codings = new ArrayList<String>(tokens.length);
+		for (String token : tokens) {
+			int index = token.indexOf(';');
+			codings.add((index >= 0 ? token.substring(0, index) : token).trim());
+		}
+		return codings;
 	}
 
 

@@ -109,8 +109,7 @@ public class CachingResourceResolver extends AbstractResourceResolver {
 		}
 		key.append(requestPath);
 		if (request != null) {
-			String encoding = request.getHeader("Accept-Encoding");
-			if (encoding != null && encoding.contains("gzip")) {
+			if (GzipResourceResolver.parseAcceptEncoding(request).contains("gzip")) {
 				key.append("+encoding=gzip");
 			}
 		}
