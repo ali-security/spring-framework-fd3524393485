@@ -1,5 +1,5 @@
 /*
- * Copyright 2002-2015 the original author or authors.
+ * Copyright 2002-2026 the original author or authors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 
 package org.springframework.web.servlet.resource;
 
+import java.util.Collections;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 
@@ -65,7 +66,7 @@ public class CachingResourceResolver extends AbstractResourceResolver {
 	protected Resource resolveResourceInternal(HttpServletRequest request, String requestPath,
 			List<? extends Resource> locations, ResourceResolverChain chain) {
 
-		String key = computeKey(request, requestPath);
+		String key = computeKey(request, requestPath, locations);
 		Resource resource = this.cache.get(key, Resource.class);
 
 		if (resource != null) {
@@ -86,8 +87,26 @@ public class CachingResourceResolver extends AbstractResourceResolver {
 		return resource;
 	}
 
+	/**
+	 * Compute the caching key for the given request and resource request path.
+	 * @deprecated in favor of {@link #computeKey(HttpServletRequest, String, List)}
+	 */
+	@Deprecated
 	protected String computeKey(HttpServletRequest request, String requestPath) {
+		return computeKey(request, requestPath, Collections.<Resource>emptyList());
+	}
+
+	/**
+	 * Compute the caching key for the given request and resource request path
+	 * in the configured locations.
+	 */
+	protected String computeKey(HttpServletRequest request, String requestPath,
+			List<? extends Resource> locations) {
+
 		StringBuilder key = new StringBuilder(RESOLVED_RESOURCE_CACHE_KEY_PREFIX);
+		if (!locations.isEmpty()) {
+			key.append(Integer.toHexString(locations.hashCode())).append(":");
+		}
 		key.append(requestPath);
 		if (request != null) {
 			String encoding = request.getHeader("Accept-Encoding");
