@@ -18,8 +18,10 @@ package org.springframework.web.servlet.view;
 
 import javax.servlet.http.HttpServletRequest;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.RequestToViewNameTranslator;
 import org.springframework.web.util.UrlPathHelper;
 
@@ -168,13 +170,21 @@ public class DefaultRequestToViewNameTranslator implements RequestToViewNameTran
 	/**
 	 * Translates the request URI of the incoming {@link HttpServletRequest}
 	 * into the view name based on the configured parameters.
+	 * @throws RejectedViewNameException with a 400 error code if the path contains a "redirect:" or a "forward:" prefix
 	 * @see org.springframework.web.util.UrlPathHelper#getLookupPathForRequest
 	 * @see #transformPath
 	 */
 	@Override
 	public String getViewName(HttpServletRequest request) {
 		String lookupPath = this.urlPathHelper.getLookupPathForRequest(request);
-		return (this.prefix + transformPath(lookupPath) + this.suffix);
+		String viewName = this.prefix + transformPath(lookupPath) + this.suffix;
+		if (viewName.startsWith(UrlBasedViewResolver.REDIRECT_URL_PREFIX)) {
+			throw new RejectedViewNameException("Rejected path '" + lookupPath + "' with 'redirect:' prefix");
+		}
+		if (viewName.startsWith(UrlBasedViewResolver.FORWARD_URL_PREFIX)) {
+			throw new RejectedViewNameException("Rejected path '" + lookupPath + "' with 'forward:' prefix");
+		}
+		return viewName;
 	}
 
 	/**
@@ -200,6 +210,25 @@ public class DefaultRequestToViewNameTranslator implements RequestToViewNameTran
 			path = StringUtils.replace(path, SLASH, this.separator);
 		}
 		return path;
+	}
+
+
+	/**
+	 * Raised when a request path translates to a view name with a special
+	 * "redirect:" or "forward:" prefix, which would otherwise be interpreted
+	 * by {@link UrlBasedViewResolver} as a redirect or forward instruction.
+	 * <p>Results in a 400 (Bad Request) response through the
+	 * {@link org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver
+	 * ResponseStatusExceptionResolver} which is registered by default in
+	 * {@link org.springframework.web.servlet.DispatcherServlet DispatcherServlet}.
+	 */
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	@SuppressWarnings("serial")
+	static class RejectedViewNameException extends IllegalArgumentException {
+
+		public RejectedViewNameException(String message) {
+			super(message);
+		}
 	}
 
 }
