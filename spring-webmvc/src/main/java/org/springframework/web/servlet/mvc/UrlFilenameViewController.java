@@ -20,8 +20,11 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.servlet.http.HttpServletRequest;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.view.UrlBasedViewResolver;
 
 /**
  * Simple {@code Controller} implementation that transforms the virtual
@@ -152,11 +155,40 @@ public class UrlFilenameViewController extends AbstractUrlViewController {
 	 * / lower case, etc.
 	 * @param viewName the original view name, as indicated by the URL path
 	 * @return the full view name to use
+	 * @throws RejectedViewNameException with a 400 error code if the resulting
+	 * view name contains a "redirect:" or a "forward:" prefix
 	 * @see #getPrefix()
 	 * @see #getSuffix()
 	 */
 	protected String postProcessViewName(String viewName) {
-		return getPrefix() + viewName + getSuffix();
+		return checkViewName(getPrefix() + viewName + getSuffix(), viewName);
+	}
+
+	private static String checkViewName(String viewNameToUse, String originalViewName) {
+		if (viewNameToUse.startsWith(UrlBasedViewResolver.REDIRECT_URL_PREFIX) ||
+				viewNameToUse.startsWith(UrlBasedViewResolver.FORWARD_URL_PREFIX)) {
+			throw new RejectedViewNameException("Rejected viewName '" + originalViewName + "'");
+		}
+		return viewNameToUse;
+	}
+
+
+	/**
+	 * Raised when a URL filename translates to a view name with a special
+	 * "redirect:" or "forward:" prefix, which would otherwise be interpreted
+	 * by {@link UrlBasedViewResolver} as a redirect or forward instruction.
+	 * <p>Results in a 400 (Bad Request) response through the
+	 * {@link org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver
+	 * ResponseStatusExceptionResolver} which is registered by default in
+	 * {@link org.springframework.web.servlet.DispatcherServlet DispatcherServlet}.
+	 */
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	@SuppressWarnings("serial")
+	static class RejectedViewNameException extends IllegalArgumentException {
+
+		public RejectedViewNameException(String message) {
+			super(message);
+		}
 	}
 
 }

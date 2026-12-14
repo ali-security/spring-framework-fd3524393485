@@ -20,14 +20,18 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
+import org.springframework.core.annotation.AnnotationUtils;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.test.MockHttpServletRequest;
 import org.springframework.mock.web.test.MockHttpServletResponse;
 import org.springframework.ui.ModelMap;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.PathMatcher;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
 
 /**
  * @author Juergen Hoeller
@@ -66,6 +70,70 @@ public class UrlFilenameViewControllerTests {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 		ModelAndView mv = ctrl.handleRequest(request, response);
 		assertEquals("index", mv.getViewName());
+		assertTrue(mv.getModel().isEmpty());
+	}
+
+	@Test
+	public void withRedirectPrefix() throws Exception {
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/redirect:index");
+		assertRejected(ctrl, request, "redirect:index");
+	}
+
+	@Test
+	public void withForwardPrefix() throws Exception {
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/forward:index");
+		assertRejected(ctrl, request, "forward:index");
+	}
+
+	@Test
+	public void withRedirectPrefixToExternalHost() throws Exception {
+		// "/redirect:evil.com" -> the ".com" gets stripped as a file extension -> "redirect:evil"
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/redirect:evil.com");
+		assertRejected(ctrl, request, "redirect:evil");
+	}
+
+	@Test
+	public void withForwardPrefixToProtectedResource() throws Exception {
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/forward:WEB-INF/secret.jsp");
+		assertRejected(ctrl, request, "forward:WEB-INF/secret");
+	}
+
+	@Test
+	public void withEncodedRedirectPrefix() throws Exception {
+		// The lookup path is decoded, so "%3A" turns into ":"
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/redirect%3Aindex");
+		assertRejected(ctrl, request, "redirect:index");
+	}
+
+	@Test
+	public void withRedirectPrefixWithinMapping() throws Exception {
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/docs/redirect:index.html");
+		exposePathInMapping(request, "/docs/**");
+		assertRejected(ctrl, request, "redirect:index");
+	}
+
+	@Test
+	public void withRedirectPrefixIsRejectedOnRepeatedRequest() throws Exception {
+		// A rejected view name must not end up in the view name cache
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		assertRejected(ctrl, new MockHttpServletRequest("GET", "/redirect:index"), "redirect:index");
+		assertRejected(ctrl, new MockHttpServletRequest("GET", "/redirect:index"), "redirect:index");
+	}
+
+	@Test
+	public void withNestedRedirectPrefixIsNotRejected() throws Exception {
+		// Only a view name actually *starting* with the prefix is a redirect instruction
+		UrlFilenameViewController ctrl = new UrlFilenameViewController();
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/docs/redirect:index");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		ModelAndView mv = ctrl.handleRequest(request, response);
+		assertEquals("docs/redirect:index", mv.getViewName());
 		assertTrue(mv.getModel().isEmpty());
 	}
 
@@ -186,6 +254,28 @@ public class UrlFilenameViewControllerTests {
 		assertEquals("index", mv.getViewName());
 		assertEquals(1, mv.getModel().size());
 		assertEquals("value", mv.getModel().get("name"));
+	}
+
+	private void assertRejected(UrlFilenameViewController ctrl, MockHttpServletRequest request,
+			String rejectedViewName) throws Exception {
+
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		try {
+			ModelAndView mv = ctrl.handleRequest(request, response);
+			fail("Expected the view name to be rejected but got '" + mv.getViewName() + "'");
+		}
+		catch (UrlFilenameViewController.RejectedViewNameException ex) {
+			assertEquals("Rejected viewName '" + rejectedViewName + "'", ex.getMessage());
+			ResponseStatus responseStatus = AnnotationUtils.findAnnotation(ex.getClass(), ResponseStatus.class);
+			assertNotNull("Expected @ResponseStatus on " + ex.getClass().getName(), responseStatus);
+			assertEquals("Expected a 400 (Bad Request) response status",
+					HttpStatus.BAD_REQUEST, responseStatus.code());
+
+			// The default ResponseStatusExceptionResolver turns it into a 400 response
+			ModelAndView resolved = new ResponseStatusExceptionResolver().resolveException(request, response, ctrl, ex);
+			assertNotNull("Expected the exception to be resolved", resolved);
+			assertEquals(HttpStatus.BAD_REQUEST.value(), response.getStatus());
+		}
 	}
 
 	private void exposePathInMapping(MockHttpServletRequest request, String mapping) {
